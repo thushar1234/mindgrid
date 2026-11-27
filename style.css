@@ -772,3 +772,68 @@ body.practice-mode .session-controls {
         );
     }
 }
+
+/* MINDGRID V1.1 - MEMORY TRAINING */
+
+#math-grid.memory-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.memory-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--header-cell);
+}
+
+.memory-label {
+    text-align: center;
+    padding: 5px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.memory-card .answer-cell {
+    width: 100%;
+    height: 38px;
+    aspect-ratio: auto;
+    border-radius: 0;
+    font-size: 16px;
+}
+
+body.practice-mode .memory-card .answer-cell {
+    height: 30px;
+    aspect-ratio: auto;
+}
+
+.memory-card.highlighted {
+    border-color: var(--primary);
+}
+
+.memory-card.highlighted .memory-label {
+    background: var(--primary-hover);
+    color: white;
+}
+
+@media (max-width: 600px) {
+    #math-grid.memory-grid {
+        gap: 3px;
+    }
+
+    .memory-label {
+        padding: 2px;
+        font-size: 12px;
+    }
+
+    .memory-card .answer-cell {
+        font-size: 12px;
+        height: 30px;
+    }
+
+    body.practice-mode .memory-card .answer-cell {
+        height: 22px;
+        font-size: 12px;
+    }
+}

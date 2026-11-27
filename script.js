@@ -1,172 +1,149 @@
 
-// =========================================
-// MINDGRID - DAILY MENTAL MATHS
-// =========================================
-
 "use strict";
 
-// =========================================
-// 1. WEBSITE ELEMENTS
-// =========================================
+// ========================================
+// MINDGRID V1.1
+// ========================================
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
-const operationSelect = $("operation");
+const operation = $("operation");
 const minInput = $("min-number");
 const maxInput = $("max-number");
-const durationSelect = $("duration");
+const duration = $("duration");
 
 const grid = $("math-grid");
-const timerDisplay = $("timer");
-const progressText = $("progress-text");
-const progressBar = $("progress-bar");
+const timer = $("timer");
+const keypad = $("keypad");
+const results = $("results-panel");
+const activeQuestion = $("active-question");
+const status = $("status-message");
 
 const startBtn = $("start-btn");
 const finishBtn = $("finish-btn");
 const resetBtn = $("reset-btn");
 const themeToggle = $("theme-toggle");
 
-const activeQuestion = $("active-question");
-const resultsPanel = $("results-panel");
-const corrections = $("corrections");
-const statusMessage = $("status-message");
-const keypad = $("keypad");
-
 const settings = [
-    operationSelect,
+    operation,
     minInput,
     maxInput,
-    durationSelect
+    duration
 ];
-
-// =========================================
-// 2. SESSION VARIABLES
-// =========================================
-
-let rowNumbers = [];
-let columnNumbers = [];
-let answerCells = [];
-let correctAnswers = [];
-
-let activeIndex = 0;
-let currentOperation = "add";
-
-let totalDuration = 180;
-let remainingTime = 180;
-
-let timerInterval = null;
-let startTime = 0;
-let endTime = 0;
-
-let isRunning = false;
-let isFinished = false;
 
 const symbols = {
     add: "+",
     subtract: "−",
     multiply: "×",
-    divide: "÷"
+    divide: "÷",
+    tables: "×",
+    squares: "²",
+    cubes: "³"
+};
+
+const ranges = {
+    add: [1, 20],
+    subtract: [1, 20],
+    multiply: [1, 20],
+    divide: [1, 20],
+    tables: [11, 20],
+    squares: [1, 50],
+    cubes: [1, 30]
 };
 
 const touchDevice = window.matchMedia(
     "(pointer: coarse), (max-width: 600px)"
 );
 
-// =========================================
-// 3. SAVE AND LOAD PREFERENCES
-// =========================================
+let questions = [];
+let cells = [];
+let activeIndex = 0;
+let running = false;
+let interval = null;
+let startTime = 0;
+let endTime = 0;
+let totalDuration = 180;
+let remaining = 180;
+let memoryMode = false;
+let rowHeaders = [];
+let columnHeaders = [];
+
+// ========================================
+// PREFERENCES AND DARK MODE
+// ========================================
 
 function savePreferences() {
-    const preferences = {
-        operation: operationSelect.value,
-        min: minInput.value,
-        max: maxInput.value,
-        duration: durationSelect.value,
-        darkMode: document.body.classList.contains("dark-mode")
-    };
-
     try {
         localStorage.setItem(
             "mindgrid-preferences",
-            JSON.stringify(preferences)
+            JSON.stringify({
+                operation: operation.value,
+                min: minInput.value,
+                max: maxInput.value,
+                duration: duration.value,
+                darkMode: document.body.classList.contains(
+                    "dark-mode"
+                )
+            })
         );
-    } catch (error) {
-        console.log("Preferences could not be saved.");
-    }
+    } catch (error) {}
 }
 
 function loadPreferences() {
     try {
-        const saved = localStorage.getItem(
-            "mindgrid-preferences"
+        const saved = JSON.parse(
+            localStorage.getItem(
+                "mindgrid-preferences"
+            ) || "{}"
         );
 
-        if (!saved) return;
-
-        const preferences = JSON.parse(saved);
-
-        if (symbols[preferences.operation]) {
-            operationSelect.value = preferences.operation;
+        if (symbols[saved.operation]) {
+            operation.value = saved.operation;
         }
 
-        minInput.value = preferences.min || 1;
-        maxInput.value = preferences.max || 20;
+        minInput.value = saved.min || 1;
+        maxInput.value = saved.max || 20;
 
         if (["30", "60", "120", "180"].includes(
-            String(preferences.duration)
+            String(saved.duration)
         )) {
-            durationSelect.value = preferences.duration;
+            duration.value = saved.duration;
         }
 
         document.body.classList.toggle(
             "dark-mode",
-            Boolean(preferences.darkMode)
+            Boolean(saved.darkMode)
         );
 
-    } catch (error) {
-        console.log("Preferences could not be loaded.");
-    }
+    } catch (error) {}
 
-    updateThemeIcon();
+    updateTheme();
 }
 
-// =========================================
-// 4. DARK MODE
-// =========================================
-
-function updateThemeIcon() {
-    const isDark = document.body.classList.contains(
+function updateTheme() {
+    const dark = document.body.classList.contains(
         "dark-mode"
     );
 
-    themeToggle.textContent = isDark ? "☀️" : "🌙";
-
-    themeToggle.setAttribute(
-        "aria-label",
-        isDark ? "Enable light mode" : "Enable dark mode"
-    );
+    themeToggle.textContent = dark ? "☀️" : "🌙";
 }
 
-themeToggle.addEventListener("click", () => {
+themeToggle.onclick = () => {
     document.body.classList.toggle("dark-mode");
-
-    updateThemeIcon();
+    updateTheme();
     savePreferences();
-});
+};
 
-// =========================================
-// 5. VALIDATE NUMBER RANGE
-// =========================================
+// ========================================
+// NUMBER GENERATION
+// ========================================
 
 function validateRange() {
-    let min = Number(minInput.value);
-    let max = Number(maxInput.value);
+    let min = Math.floor(Number(minInput.value) || 1);
+    let max = Math.floor(Number(maxInput.value) || 20);
 
-    if (!minInput.value || !Number.isFinite(min)) min = 1;
-    if (!maxInput.value || !Number.isFinite(max)) max = 20;
-
-    min = Math.max(1, Math.min(99, Math.floor(min)));
-    max = Math.max(1, Math.min(99, Math.floor(max)));
+    min = Math.max(1, Math.min(99, min));
+    max = Math.max(1, Math.min(99, max));
 
     if (min > max) {
         [min, max] = [max, min];
@@ -178,180 +155,77 @@ function validateRange() {
     return { min, max };
 }
 
-// =========================================
-// 6. RANDOM NUMBER GENERATOR
-// =========================================
-
-function randomNumber(min, max) {
-    return Math.floor(
-        Math.random() * (max - min + 1)
-    ) + min;
-}
-
-function generateNumbers(min, max, count = 10) {
-    const numbers = [];
-
-    // Avoid repeated numbers where possible
-    const available = Array.from(
+function numberRange(min, max) {
+    return Array.from(
         { length: max - min + 1 },
-        (_, index) => min + index
+        (_, i) => min + i
     );
-
-    // Shuffle available numbers
-    for (let i = available.length - 1; i > 0; i--) {
-        const j = randomNumber(0, i);
-
-        [available[i], available[j]] =
-            [available[j], available[i]];
-    }
-
-    numbers.push(...available.slice(0, count));
-
-    // Repeat numbers if the selected range is too small
-    while (numbers.length < count) {
-        numbers.push(randomNumber(min, max));
-    }
-
-    return numbers;
 }
 
-// =========================================
-// 7. MATHEMATICAL OPERATIONS
-// =========================================
+function shuffle(array) {
+    const result = [...array];
 
-function calculateAnswer(row, column) {
-    switch (currentOperation) {
+    for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(
+            Math.random() * (i + 1)
+        );
+
+        [result[i], result[j]] =
+            [result[j], result[i]];
+    }
+
+    return result;
+}
+
+function randomNumbers(min, max, count = 10) {
+    const available = shuffle(numberRange(min, max));
+    const result = available.slice(0, count);
+
+    while (result.length < count) {
+        result.push(
+            min + Math.floor(
+                Math.random() * (max - min + 1)
+            )
+        );
+    }
+
+    return result;
+}
+
+// ========================================
+// CALCULATIONS
+// ========================================
+
+function calculate(a, b, op) {
+    switch (op) {
         case "add":
-            return row + column;
+            return a + b;
 
         case "subtract":
-            return row - column;
+            return a - b;
 
         case "multiply":
-            return row * column;
+        case "tables":
+            return a * b;
 
         case "divide":
-            return Math.round((row / column) * 100) / 100;
+            return Math.round(a / b * 100) / 100;
 
-        default:
-            return 0;
+        case "squares":
+            return a ** 2;
+
+        case "cubes":
+            return a ** 3;
     }
 }
 
-// =========================================
-// 8. CREATE THE 11 x 11 GRID
-// =========================================
-
-function createHeader(value, isCorner = false) {
-    const header = document.createElement("div");
-
-    header.className = "grid-header";
-    header.textContent = value;
-
-    if (isCorner) {
-        header.classList.add("grid-corner");
-    }
-
-    grid.appendChild(header);
+function validAnswer(value) {
+    return /^-?(?:\d+(?:\.\d*)?|\.\d+)$/
+        .test(value.trim())
+        && Number.isFinite(Number(value));
 }
 
-function generateGrid() {
-    const { min, max } = validateRange();
-
-    currentOperation = operationSelect.value;
-
-    rowNumbers = generateNumbers(min, max);
-    columnNumbers = generateNumbers(min, max);
-
-    grid.innerHTML = "";
-
-    answerCells = [];
-    correctAnswers = [];
-
-    // Top-left operation symbol
-    createHeader(symbols[currentOperation], true);
-
-    // First row
-    columnNumbers.forEach((number) => {
-        createHeader(number);
-    });
-
-    // Remaining 10 rows
-    rowNumbers.forEach((rowNumber, rowIndex) => {
-
-        createHeader(rowNumber);
-
-        columnNumbers.forEach((columnNumber, columnIndex) => {
-
-            const index = rowIndex * 10 + columnIndex;
-
-            const input = document.createElement("input");
-
-            input.type = "text";
-            input.className = "answer-cell";
-
-            input.autocomplete = "off";
-            input.spellcheck = false;
-            input.maxLength = 8;
-
-            input.inputMode = touchDevice.matches
-                ? "none"
-                : "decimal";
-
-            input.readOnly = touchDevice.matches;
-            input.disabled = true;
-
-            input.dataset.index = index;
-
-            input.setAttribute(
-                "aria-label",
-                `${rowNumber} ${symbols[currentOperation]} ${columnNumber}`
-            );
-
-            const correctAnswer = calculateAnswer(
-                rowNumber,
-                columnNumber
-            );
-
-            correctAnswers.push(correctAnswer);
-            answerCells.push(input);
-
-            input.addEventListener("focus", () => {
-                if (isRunning) {
-                    selectCell(index, false);
-                }
-            });
-
-            input.addEventListener("click", () => {
-                if (isRunning) {
-                    selectCell(index);
-                }
-            });
-
-            input.addEventListener("input", () => {
-                if (!isRunning) return;
-
-                input.value = sanitizeInput(input.value);
-
-                updateProgress();
-                updateActiveQuestion();
-                checkCompletion();
-            });
-
-            input.addEventListener("keydown", (event) => {
-                handleKeyboard(event, index);
-            });
-
-            grid.appendChild(input);
-        });
-    });
-}
-
-// =========================================
-// 9. INPUT VALIDATION
-// =========================================
-
-function sanitizeInput(value) {
+function sanitize(value) {
     value = value.replace(/[^0-9.-]/g, "");
 
     const negative = value.startsWith("-");
@@ -361,57 +235,224 @@ function sanitizeInput(value) {
     const parts = value.split(".");
 
     if (parts.length > 1) {
-        value = parts[0] + "." + parts.slice(1).join("");
+        value = parts[0] + "." +
+            parts.slice(1).join("");
     }
 
-    if (negative) {
-        value = "-" + value;
+    return ((negative ? "-" : "") + value)
+        .slice(0, 8);
+}
+
+// ========================================
+// CREATE GRID ELEMENTS
+// ========================================
+
+function createHeader(text, corner = false) {
+    const element = document.createElement("div");
+
+    element.className = "grid-header";
+    element.textContent = text;
+
+    if (corner) {
+        element.classList.add("grid-corner");
     }
 
-    return value.slice(0, 8);
+    grid.appendChild(element);
+
+    return element;
 }
 
-function isValidAnswer(value) {
-    const cleaned = value.trim();
+function createCell(question) {
+    const index = questions.length;
 
-    return /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(cleaned)
-        && Number.isFinite(Number(cleaned));
+    questions.push(question);
+
+    const cell = document.createElement("input");
+
+    cell.type = "text";
+    cell.className = "answer-cell";
+    cell.autocomplete = "off";
+    cell.spellcheck = false;
+    cell.maxLength = 8;
+    cell.disabled = true;
+
+    cell.readOnly = touchDevice.matches;
+
+    cell.inputMode = touchDevice.matches
+        ? "none" : "decimal";
+
+    cell.setAttribute(
+        "aria-label",
+        question.label
+    );
+
+    cells.push(cell);
+
+    cell.addEventListener("focus", () => {
+        if (running) {
+            selectCell(index, false);
+        }
+    });
+
+    cell.addEventListener("click", () => {
+        if (running) selectCell(index);
+    });
+
+    cell.addEventListener("input", () => {
+        if (!running) return;
+
+        cell.value = sanitize(cell.value);
+
+        updateProgress();
+        updateQuestion();
+        checkCompletion();
+    });
+
+    cell.addEventListener("keydown", event => {
+        handleKeyboard(event, index);
+    });
+
+    return cell;
 }
 
-// =========================================
-// 10. SELECT AND HIGHLIGHT A CELL
-// =========================================
+// ========================================
+// GENERATE ALL PRACTICE MODES
+// ========================================
 
-function selectCell(index, focus = true) {
-    if (!isRunning) return;
+function generateGrid() {
+    const { min, max } = validateRange();
+    const op = operation.value;
 
-    if (index < 0 || index >= answerCells.length) {
+    grid.innerHTML = "";
+
+    questions = [];
+    cells = [];
+    rowHeaders = [];
+    columnHeaders = [];
+
+    memoryMode = op === "squares" || op === "cubes";
+
+    grid.classList.toggle(
+        "memory-grid",
+        memoryMode
+    );
+
+    // SQUARES AND CUBES
+    if (memoryMode) {
+
+        const numbers = shuffle(numberRange(min, max));
+
+        numbers.forEach(number => {
+            const label = `${number}${symbols[op]}`;
+
+            const card = document.createElement("div");
+            card.className = "memory-card";
+
+            const heading = document.createElement("div");
+            heading.className = "memory-label";
+            heading.textContent = label;
+
+            const cell = createCell({
+                label,
+                answer: calculate(number, 0, op)
+            });
+
+            card.appendChild(heading);
+            card.appendChild(cell);
+            grid.appendChild(card);
+        });
+
         return;
     }
 
-    answerCells.forEach((cell) => {
-        cell.classList.remove("active");
+    let rows;
+    let columns;
+
+    // MULTIPLICATION TABLES
+    if (op === "tables") {
+
+        const available = numberRange(min, max);
+
+        rows = available.length > 10
+            ? shuffle(available).slice(0, 10)
+                .sort((a, b) => a - b)
+            : available;
+
+        columns = shuffle(numberRange(1, 10));
+
+    } else {
+
+        // ORIGINAL RANDOM CALCULATIONS
+        rows = randomNumbers(min, max);
+        columns = randomNumbers(min, max);
+    }
+
+    createHeader(symbols[op], true);
+
+    columns.forEach(number => {
+        columnHeaders.push(createHeader(number));
     });
 
+    rows.forEach((row, rowIndex) => {
+
+        rowHeaders.push(createHeader(row));
+
+        columns.forEach((column, columnIndex) => {
+
+            const cell = createCell({
+                label: `${row} ${symbols[op]} ${column}`,
+                answer: calculate(row, column, op),
+                row: rowIndex,
+                column: columnIndex
+            });
+
+            grid.appendChild(cell);
+        });
+    });
+}
+
+// ========================================
+// CELL SELECTION
+// ========================================
+
+function clearHighlights() {
+    grid.querySelectorAll(".highlighted, .active")
+        .forEach(element => {
+            element.classList.remove(
+                "highlighted", "active"
+            );
+        });
+}
+
+function selectCell(index, focus = true) {
+    if (!running || index < 0 || index >= cells.length) {
+        return;
+    }
+
+    clearHighlights();
+
     activeIndex = index;
-    // Highlight corresponding row and column headers
 
-grid.querySelectorAll(".highlighted").forEach((header) => {
-    header.classList.remove("highlighted");
-});
-
-const rowPosition = Math.floor(index / 10);
-const columnPosition = index % 10;
-
-grid.children[columnPosition + 1]
-    .classList.add("highlighted");
-
-grid.children[(rowPosition + 1) * 11]
-    .classList.add("highlighted");
-
-    const cell = answerCells[activeIndex];
+    const cell = cells[index];
+    const question = questions[index];
 
     cell.classList.add("active");
+
+    if (memoryMode) {
+        cell.parentElement.classList.add("highlighted");
+
+        cell.parentElement.scrollIntoView({
+            block: "nearest",
+            inline: "nearest"
+        });
+
+    } else {
+        rowHeaders[question.row]
+            .classList.add("highlighted");
+
+        columnHeaders[question.column]
+            .classList.add("highlighted");
+    }
 
     if (focus && document.activeElement !== cell) {
         cell.focus({ preventScroll: true });
@@ -421,37 +462,29 @@ grid.children[(rowPosition + 1) * 11]
         }
     }
 
-    updateActiveQuestion();
+    updateQuestion();
 }
 
-function updateActiveQuestion() {
-    if (!isRunning) return;
-
-    const rowIndex = Math.floor(activeIndex / 10);
-    const columnIndex = activeIndex % 10;
-
-    const row = rowNumbers[rowIndex];
-    const column = columnNumbers[columnIndex];
-
-    const answer = answerCells[activeIndex].value || "?";
+function updateQuestion() {
+    if (!running) return;
 
     activeQuestion.textContent =
-        `${row} ${symbols[currentOperation]} ${column} = ${answer}`;
+        `${questions[activeIndex].label} = ` +
+        `${cells[activeIndex].value || "?"}`;
 }
 
-// =========================================
-// 11. KEYBOARD NAVIGATION
-// =========================================
+// ========================================
+// KEYBOARD NAVIGATION
+// ========================================
 
 function moveNext() {
-    if (!isRunning) return;
+    if (!running) return;
 
-    if (activeIndex < 99) {
+    if (activeIndex < cells.length - 1) {
         selectCell(activeIndex + 1);
     } else {
-        // Return to the first incomplete answer
-        const incomplete = answerCells.findIndex(
-            (cell) => !isValidAnswer(cell.value)
+        const incomplete = cells.findIndex(
+            cell => !validAnswer(cell.value)
         );
 
         if (incomplete !== -1) {
@@ -463,47 +496,14 @@ function moveNext() {
 }
 
 function handleKeyboard(event, index) {
-    if (!isRunning) return;
+    if (!running) return;
 
-    const column = index % 10;
+    const width = memoryMode ? 5 : 10;
 
     switch (event.key) {
-
         case "Enter":
             event.preventDefault();
             moveNext();
-            break;
-
-        case "ArrowRight":
-            event.preventDefault();
-
-            if (column < 9) {
-                selectCell(index + 1);
-            }
-            break;
-
-        case "ArrowLeft":
-            event.preventDefault();
-
-            if (column > 0) {
-                selectCell(index - 1);
-            }
-            break;
-
-        case "ArrowDown":
-            event.preventDefault();
-
-            if (index + 10 < 100) {
-                selectCell(index + 10);
-            }
-            break;
-
-        case "ArrowUp":
-            event.preventDefault();
-
-            if (index - 10 >= 0) {
-                selectCell(index - 10);
-            }
             break;
 
         case "Tab":
@@ -515,28 +515,44 @@ function handleKeyboard(event, index) {
                 moveNext();
             }
             break;
+
+        case "ArrowRight":
+            event.preventDefault();
+            selectCell(index + 1);
+            break;
+
+        case "ArrowLeft":
+            event.preventDefault();
+            selectCell(index - 1);
+            break;
+
+        case "ArrowUp":
+            event.preventDefault();
+            selectCell(index - width);
+            break;
+
+        case "ArrowDown":
+            event.preventDefault();
+            selectCell(index + width);
+            break;
     }
 }
 
-// =========================================
-// 12. MOBILE NUMERIC KEYPAD
-// =========================================
+// ========================================
+// MOBILE KEYPAD
+// ========================================
 
-keypad.querySelectorAll("button").forEach((button) => {
+keypad.querySelectorAll("button").forEach(button => {
 
-    // Prevent keypad buttons from stealing focus
-    button.addEventListener("pointerdown", (event) => {
+    button.addEventListener("pointerdown", event => {
         event.preventDefault();
     });
 
     button.addEventListener("click", () => {
-
-        if (!isRunning) return;
+        if (!running) return;
 
         const key = button.dataset.key;
-        const cell = answerCells[activeIndex];
-
-        if (!cell) return;
+        const cell = cells[activeIndex];
 
         switch (key) {
             case "enter":
@@ -564,59 +580,55 @@ keypad.querySelectorAll("button").forEach((button) => {
                 break;
 
             default:
-                if (cell.value.length < 8) {
-                    cell.value += key;
-                }
+                cell.value += key;
         }
 
-        cell.value = sanitizeInput(cell.value);
+        cell.value = sanitize(cell.value);
 
-        updateActiveQuestion();
+        updateQuestion();
         updateProgress();
         checkCompletion();
     });
 });
 
 touchDevice.addEventListener("change", () => {
-    answerCells.forEach((cell) => {
+    cells.forEach(cell => {
         cell.readOnly = touchDevice.matches;
 
         cell.inputMode = touchDevice.matches
-            ? "none"
-            : "decimal";
+            ? "none" : "decimal";
     });
 });
 
-// =========================================
-// 13. PROGRESS TRACKING
-// =========================================
+// ========================================
+// DYNAMIC PROGRESS
+// ========================================
 
 function updateProgress() {
-    const completed = answerCells.filter(
-        (cell) => isValidAnswer(cell.value)
+    const completed = cells.filter(
+        cell => validAnswer(cell.value)
     ).length;
 
-    progressText.textContent =
-        `${completed} / 100 completed`;
+    const total = questions.length;
 
-    progressBar.style.width = `${completed}%`;
+    $("progress-text").textContent =
+        `${completed} / ${total} completed`;
+
+    $("progress-bar").style.width =
+        `${total ? completed / total * 100 : 0}%`;
 }
 
 function checkCompletion() {
-    if (!isRunning) return;
-
-    const allCompleted = answerCells.every(
-        (cell) => isValidAnswer(cell.value)
-    );
-
-    if (allCompleted) {
+    if (running && cells.every(
+        cell => validAnswer(cell.value)
+    )) {
         finishPractice();
     }
 }
 
-// =========================================
-// 14. COUNTDOWN TIMER
-// =========================================
+// ========================================
+// TIMER
+// ========================================
 
 function formatTime(seconds) {
     seconds = Math.max(0, Math.floor(seconds));
@@ -624,76 +636,64 @@ function formatTime(seconds) {
     const minutes = Math.floor(seconds / 60);
     const secs = seconds % 60;
 
-    return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    return String(minutes).padStart(2, "0") +
+        ":" + String(secs).padStart(2, "0");
 }
 
-function updateTimer() {
-    timerDisplay.textContent = formatTime(remainingTime);
+function displayTimer() {
+    timer.textContent = formatTime(remaining);
 
-    timerDisplay.classList.remove("warning", "danger");
+    timer.classList.remove("warning", "danger");
 
-    if (remainingTime <= 10) {
-        timerDisplay.classList.add("danger");
-    } else if (remainingTime <= 30) {
-        timerDisplay.classList.add("warning");
+    if (remaining <= 10) {
+        timer.classList.add("danger");
+    } else if (remaining <= 30) {
+        timer.classList.add("warning");
     }
 }
 
 function syncTimer() {
-    if (!isRunning) return;
+    if (!running) return;
 
-    remainingTime = Math.max(
+    remaining = Math.max(
         0,
         Math.ceil((endTime - Date.now()) / 1000)
     );
 
-    updateTimer();
+    displayTimer();
 
-    if (remainingTime <= 0) {
+    if (remaining === 0) {
         finishPractice();
     }
 }
 
-function startTimer() {
-    clearInterval(timerInterval);
-    grid.querySelectorAll(".highlighted").forEach((header) => {
-    header.classList.remove("highlighted");
-});
+document.addEventListener(
+    "visibilitychange",
+    syncTimer
+);
 
-    startTime = Date.now();
-    endTime = startTime + totalDuration * 1000;
-
-    timerInterval = setInterval(syncTimer, 100);
-}
-
-// Keep timer accurate when returning to the browser
-document.addEventListener("visibilitychange", syncTimer);
-
-// =========================================
-// 15. START PRACTICE
-// =========================================
+// ========================================
+// START PRACTICE
+// ========================================
 
 function startPractice() {
-    if (isRunning) return;
+    if (running) return;
 
     resetSession();
 
-    isRunning = true;
-document.body.classList.add("practice-mode");
-    isFinished = false;
+    running = true;
 
-    totalDuration = Number(durationSelect.value);
-    remainingTime = totalDuration;
+    document.body.classList.add("practice-mode");
 
-    answerCells.forEach((cell) => {
+    cells.forEach(cell => {
         cell.disabled = false;
     });
 
-    settings.forEach((element) => {
+    settings.forEach(element => {
         element.disabled = true;
     });
 
-    keypad.querySelectorAll("button").forEach((button) => {
+    keypad.querySelectorAll("button").forEach(button => {
         button.disabled = false;
     });
 
@@ -703,126 +703,124 @@ document.body.classList.add("practice-mode");
     finishBtn.disabled = false;
     resetBtn.disabled = true;
 
-    statusMessage.textContent =
-        currentOperation === "divide"
-            ? "Round division answers to 2 decimal places."
-            : currentOperation === "subtract"
-            ? "Subtract the column number from the row number."
-            : "Calculate as quickly and accurately as possible.";
+    startTime = Date.now();
+    endTime = startTime + totalDuration * 1000;
 
-    updateTimer();
-    selectCell(0);
-    startTimer();
-
-    savePreferences();
+    interval = setInterval(syncTimer, 100);
 
     window.scrollTo(0, 0);
+
+    selectCell(0);
+
+    savePreferences();
 }
 
-// =========================================
-// 16. FINISH AND EVALUATE PRACTICE
-// =========================================
+// ========================================
+// RESULTS AND EVALUATION
+// ========================================
 
 function finishPractice() {
-    if (!isRunning) return;
+    if (!running) return;
+
+    running = false;
+
+    clearInterval(interval);
+
+    document.body.classList.remove("practice-mode");
+
+    clearHighlights();
 
     const elapsed = Math.min(
         totalDuration,
         Math.floor((Date.now() - startTime) / 1000)
     );
 
-    remainingTime = Math.max(
+    remaining = Math.max(
         0,
         Math.ceil((endTime - Date.now()) / 1000)
     );
-
-    isRunning = false;
-document.body.classList.remove("practice-mode");
-    isFinished = true;
-
-    clearInterval(timerInterval);
 
     let correct = 0;
     let wrong = 0;
     let unanswered = 0;
 
+    const corrections = $("corrections");
+
     corrections.innerHTML = "";
 
-    answerCells.forEach((cell, index) => {
+    cells.forEach((cell, index) => {
 
         cell.disabled = true;
-        cell.classList.remove("active");
 
-        const userAnswer = cell.value.trim();
-        const expectedAnswer = correctAnswers[index];
+        const value = cell.value.trim();
+        const question = questions[index];
 
-        if (userAnswer === "") {
+        if (value === "") {
             unanswered++;
             return;
         }
 
         const isCorrect =
-            isValidAnswer(userAnswer) &&
-            Math.abs(Number(userAnswer) - expectedAnswer) < 0.000001;
+            validAnswer(value) &&
+            Math.abs(
+                Number(value) - question.answer
+            ) < 0.000001;
 
         if (isCorrect) {
             correct++;
             cell.classList.add("correct");
+
         } else {
             wrong++;
             cell.classList.add("incorrect");
 
-            const row = rowNumbers[Math.floor(index / 10)];
-            const column = columnNumbers[index % 10];
+            const item = document.createElement("div");
+            item.className = "correction-item";
 
-            const correction = document.createElement("div");
+            const answer = document.createElement("strong");
 
-            correction.className = "correction-item";
-
-            const question = document.createElement("strong");
-
-            question.textContent =
-                `${row} ${symbols[currentOperation]} ${column} = ${expectedAnswer}`;
+            answer.textContent =
+                `${question.label} = ${question.answer}`;
 
             const mistake = document.createElement("div");
 
-            mistake.textContent = `Your answer: ${userAnswer}`;
+            mistake.textContent =
+                `Your answer: ${value}`;
 
             mistake.style.color = "var(--wrong-text)";
 
-            correction.appendChild(question);
-            correction.appendChild(mistake);
+            item.appendChild(answer);
+            item.appendChild(mistake);
 
-            corrections.appendChild(correction);
+            corrections.appendChild(item);
         }
     });
 
     const attempted = correct + wrong;
 
-    const accuracy = attempted > 0
-        ? ((correct / attempted) * 100).toFixed(1)
+    const accuracy = attempted
+        ? (correct / attempted * 100).toFixed(1)
         : "0";
 
     $("correct-count").textContent = correct;
     $("wrong-count").textContent = wrong;
     $("unanswered-count").textContent = unanswered;
-
-    $("accuracy").textContent = `${accuracy}%`;
+    $("accuracy").textContent = accuracy + "%";
     $("time-taken").textContent = formatTime(elapsed);
 
-    if (wrong === 0) {
-        corrections.textContent = attempted > 0
+    if (!wrong) {
+        corrections.textContent = attempted
             ? "No incorrect answers. Well done!"
             : "No answers were attempted.";
     }
 
-    resultsPanel.hidden = false;
+    results.hidden = false;
 
-    settings.forEach((element) => {
+    settings.forEach(element => {
         element.disabled = false;
     });
 
-    keypad.querySelectorAll("button").forEach((button) => {
+    keypad.querySelectorAll("button").forEach(button => {
         button.disabled = true;
     });
 
@@ -833,58 +831,52 @@ document.body.classList.remove("practice-mode");
     resetBtn.disabled = false;
 
     activeQuestion.textContent =
-        `Practice complete! ${correct}/100 correct`;
+        `Practice complete! ${correct}/${questions.length} correct`;
 
-    progressText.textContent =
-        `${attempted} / 100 attempted`;
+    $("progress-text").textContent =
+        `${attempted} / ${questions.length} attempted`;
 
-    progressBar.style.width = `${attempted}%`;
+    $("progress-bar").style.width =
+        `${attempted / questions.length * 100}%`;
 
-    statusMessage.textContent =
-        remainingTime === 0
-            ? "Time's up! Review your results."
-            : "Session completed. Review your results.";
+    status.textContent = remaining === 0
+        ? "Time's up! Review your results."
+        : "Session completed. Review your results.";
 
-    updateTimer();
+    displayTimer();
 
     if (touchDevice.matches) {
-        resultsPanel.scrollIntoView({
+        results.scrollIntoView({
             behavior: "smooth",
             block: "start"
         });
     }
 }
 
-// =========================================
-// 17. RESET SESSION
-// =========================================
+// ========================================
+// RESET SESSION
+// ========================================
 
 function resetSession() {
-    document.body.classList.remove("practice-mode");
-    clearInterval(timerInterval);
+    clearInterval(interval);
 
-    isRunning = false;
-    isFinished = false;
-
+    running = false;
     activeIndex = 0;
 
-    totalDuration = Number(durationSelect.value);
-    remainingTime = totalDuration;
+    document.body.classList.remove("practice-mode");
 
-    resultsPanel.hidden = true;
-    corrections.innerHTML = "";
+    totalDuration = Number(duration.value);
+    remaining = totalDuration;
 
-    $("correct-count").textContent = "0";
-    $("wrong-count").textContent = "0";
-    $("unanswered-count").textContent = "100";
-    $("accuracy").textContent = "0%";
-    $("time-taken").textContent = "00:00";
+    results.hidden = true;
 
-    settings.forEach((element) => {
+    $("corrections").innerHTML = "";
+
+    settings.forEach(element => {
         element.disabled = false;
     });
 
-    keypad.querySelectorAll("button").forEach((button) => {
+    keypad.querySelectorAll("button").forEach(button => {
         button.disabled = true;
     });
 
@@ -894,42 +886,62 @@ function resetSession() {
     finishBtn.disabled = true;
     resetBtn.disabled = false;
 
+    generateGrid();
+
+    $("correct-count").textContent = "0";
+    $("wrong-count").textContent = "0";
+
+    $("unanswered-count").textContent =
+        questions.length;
+
+    $("accuracy").textContent = "0%";
+    $("time-taken").textContent = "00:00";
+
     activeQuestion.textContent = "Press Start to begin";
 
-    statusMessage.textContent =
-        currentOperation === "divide"
-            ? "Division answers are rounded to 2 decimal places."
-            : "Choose your settings and start practising.";
+    const messages = {
+        add: "Choose your settings and start practising.",
+        subtract: "Subtract the column from the row.",
+        multiply: "Practise random multiplication.",
+        divide: "Round answers to 2 decimal places.",
+        tables: "Practise complete tables from ×1 to ×10.",
+        squares: "Recall the square of each number.",
+        cubes: "Recall the cube of each number."
+    };
 
-    generateGrid();
-    updateTimer();
+    status.textContent = messages[operation.value];
+
+    displayTimer();
     updateProgress();
-
     savePreferences();
 }
 
-// =========================================
-// 18. BUTTON EVENTS
-// =========================================
+// ========================================
+// BUTTONS AND SETTINGS
+// ========================================
 
-startBtn.addEventListener("click", startPractice);
+startBtn.onclick = startPractice;
+finishBtn.onclick = finishPractice;
+resetBtn.onclick = resetSession;
 
-finishBtn.addEventListener("click", finishPractice);
+operation.addEventListener("change", () => {
+    const range = ranges[operation.value];
 
-resetBtn.addEventListener("click", resetSession);
+    minInput.value = range[0];
+    maxInput.value = range[1];
 
-settings.forEach((element) => {
+    resetSession();
+});
+
+[minInput, maxInput, duration].forEach(element => {
     element.addEventListener("change", () => {
-        if (!isRunning) {
-            resetSession();
-        }
+        if (!running) resetSession();
     });
 });
 
-// =========================================
-// 19. INITIALIZE MINDGRID
-// =========================================
+// ========================================
+// INITIALIZE MINDGRID V1.1
+// ========================================
 
 loadPreferences();
-updateThemeIcon();
 resetSession();
